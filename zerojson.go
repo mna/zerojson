@@ -91,65 +91,116 @@ func (s *stack) pop() byte {
 }
 
 type parser struct {
+	// immutable fields
+	// input is the data to parse
 	input []byte
-	cur   byte
-	pos   int
+	// emit is called for each parsed tokens with the type of token, the
+	// value and an error if the token is bad token. If the function returns
+	// an error, the parsing stops, otherwise it continues with the next
+	// token.
+	//
+	// The type may be:
+	// '{' : start of an object (v is '{')
+	// '[' : start of an array (v is '[')
+	// '"' : a string (v is the full string, with quotes)
+	// '1' : a number (v is the full number)
+	// 't' : true (v is the full literal)
+	// 'f' : false (v is the full literal)
+	// 'n' : null (v is the full literal)
+	// '!' : bad token (v is the full bad token, e.g. an unclosed string
+	//       will have a v from opening '"' to eof)
+	//
+	// The value v is a slice into the original input, it should not be
+	// modified.
+	emit func(offset int, typ byte, v []byte, err error) error
 
-	stack  stack
+	// parser state
+	cur    byte
 	tok    byte // current token, '{', '[', '"', '1', 't', 'f', 'n'
 	keyVal byte // when in an object, indicates if we're on key (':') or value (',')
+	pos    int
+	stack  stack
 }
 
-func (p *parser) scan() error {
-	p.skipWhitespace()
+func (p *parser) parse() error {
+	for p.cur != eof {
+		p.skipWhitespace()
 
-	switch p.cur {
-	case '{':
-		// object
-		p.stack.push(p.cur)
+		var (
+			typ byte
+			val []byte
+			err error
+		)
 
-	case '[':
-		// array
-		p.stack.push(p.cur)
+		start := p.pos
+		switch p.cur {
+		case '{':
+			p.stack.push(p.cur)
+			p.advance()
 
-	case '"':
-		// string
+			typ = '{'
+			val = p.input[start:p.pos]
 
-	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-		// number
+		case '[':
+			p.stack.push(p.cur)
+			p.advance()
 
-	case 't':
-		// true
-		if !bytes.HasPrefix(p.input[p.pos+1:], []byte(trueTrail)) {
+			typ = '['
+			val = p.input[start:p.pos]
 
+		case '"':
+			p.scanString()
+			typ = '"'
+			val = p.input[start:p.pos]
+
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			p.scanNumber()
+			typ = '1'
+			val = p.input[start:p.pos]
+
+		case 't':
+			if e := p.scanTrue(); e != nil {
+				typ = '!'
+				err = e
+			} else {
+				typ = 't'
+			}
+			val = p.input[start:p.pos]
+
+		case 'f':
+			// false
+
+		case 'n':
+			// null
+
+		default:
+			err = errors.New("invalid character")
+			typ = '!'
+			val = p.input[start:p.pos]
+			p.advance()
 		}
-		p.pos += len(trueTrail)
-		p.advance()
 
-	case 'f':
-		// false
-		if !bytes.HasPrefix(p.input[p.pos+1:], []byte(falseTrail)) {
-
+		if e := p.emit(start, typ, val, err); e != nil {
+			return e
 		}
-		p.pos += len(falseTrail)
-		p.advance()
-
-	case 'n':
-		// null
-		if !bytes.HasPrefix(p.input[p.pos+1:], []byte(nullTrail)) {
-
-		}
-		p.pos += len(nullTrail)
-		p.advance()
-
-	default:
-		// invalid character
 	}
-	return errors.New("not implemented")
+	return nil
+}
+
+func (p *parser) scanTrue() error {
+	if !bytes.HasPrefix(p.input[p.pos+1:], []byte(trueTrail)) {
+		p.advance()
+		return errors.New("nvalid character")
+	}
+
+	p.pos += len(trueTrail)
+	p.advance()
+	return nil
 }
 
 func (p *parser) advance() {
 	if p.pos >= len(p.input)-1 {
+		p.pos++
 		p.cur = eof
 		return
 	}
