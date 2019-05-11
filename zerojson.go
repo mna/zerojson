@@ -31,6 +31,9 @@ const (
 	// ErrIncompleteHexEsc is the error representing an invalid \uXXXX hexadecimal
 	// escape sequence in a string value.
 	ErrIncompleteHexEsc errorString = "incomplete hexadecimal escape sequence"
+
+	// ErrIncompleteNumber is the error representing an invalid number value.
+	ErrIncompleteNumber errorString = "incomplete number"
 )
 
 // JSON supports 7 different values:
@@ -185,9 +188,9 @@ loop:
 		case '"':
 			err = p.scanString()
 		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			//first := typ
+			first := typ
 			typ = '1'
-			//err = p.scanNumber(first)
+			err = p.scanNumber(first)
 		case 't':
 			err = p.scanToken(trueTrail)
 		case 'f':
@@ -208,6 +211,57 @@ loop:
 		}
 	}
 	return p.emit(p.pos, p.cur, nil, io.EOF)
+}
+
+func (p *parser) scanNumber(first byte) error {
+	// if first == '-', the next char must be 0-9
+	if first == '-' {
+		if '0' <= p.cur && p.cur <= '9' {
+			first = p.cur
+			p.advance()
+		} else {
+			return ErrIncompleteNumber
+		}
+	}
+
+	// if first digit is not '0', scan any subsequent digits
+	if first != '0' {
+		for '0' <= p.cur && p.cur <= '9' {
+			p.advance()
+		}
+	}
+
+	// scan any fractional digit
+	if p.cur == '.' {
+		var digitSeen bool
+		p.advance()
+		for '0' <= p.cur && p.cur <= '9' {
+			digitSeen = true
+			p.advance()
+		}
+		if !digitSeen {
+			return ErrIncompleteNumber
+		}
+	}
+
+	// scan any exponent
+	if p.cur == 'e' || p.cur == 'E' {
+		p.advance()
+		if p.cur == '+' || p.cur == '-' {
+			p.advance()
+		}
+
+		var digitSeen bool
+		for '0' <= p.cur && p.cur <= '9' {
+			digitSeen = true
+			p.advance()
+		}
+		if !digitSeen {
+			return ErrIncompleteNumber
+		}
+	}
+
+	return nil
 }
 
 func (p *parser) scanString() error {
