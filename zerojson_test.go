@@ -19,6 +19,11 @@ func TestParser(t *testing.T) {
 	}{
 		{"", "", nil},
 		{" \t\n ", "", nil},
+
+		{" nul ", "1: n: nul", ErrIncompleteToken},
+		{"t", "0: t: t", ErrIncompleteToken},
+		{"\t\n fa", "3: f: fa", ErrIncompleteToken},
+
 		{"null", "0: n: null", nil},
 		{"true", "0: t: true", nil},
 		{"false", "0: f: false", nil},

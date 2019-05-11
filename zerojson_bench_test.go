@@ -1,0 +1,38 @@
+package zerojson
+
+import (
+	"fmt"
+	"io"
+	"testing"
+)
+
+func BenchmarkTrue(b *testing.B) {
+	benchmarkInput(b, "true")
+}
+
+func BenchmarkFalse(b *testing.B) {
+	benchmarkInput(b, "false")
+}
+
+func BenchmarkNull(b *testing.B) {
+	benchmarkInput(b, "null")
+}
+
+func benchmarkInput(b *testing.B, input string) {
+	p := parser{
+		input: []byte(fmt.Sprintf(" %s ", input)),
+		emit: func(offset int, typ byte, v []byte, err error) error {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		},
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p.stack = stack{}
+		if err := p.parse(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
