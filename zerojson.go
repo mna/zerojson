@@ -142,14 +142,17 @@ type parser struct {
 	emit func(offset int, typ byte, v []byte, err error) error
 
 	// parser state
-	cur    byte
-	tok    byte // current token, '{', '[', '"', '1', 't', 'f', 'n'
-	keyVal byte // when in an object, indicates if we're on key (':') or value (',')
-	pos    int
-	stack  stack
+	cur   byte
+	pos   int
+	stack stack
 }
 
 func (p *parser) parse() error {
+	// bootstrap execution
+	p.pos = -1
+	p.advance()
+
+loop:
 	for p.cur != eof {
 		p.skipWhitespace()
 
@@ -161,6 +164,7 @@ func (p *parser) parse() error {
 		start := p.pos
 		typ = p.cur
 		p.advance()
+
 		switch typ {
 		case '{':
 			p.stack.push(typ)
@@ -169,7 +173,7 @@ func (p *parser) parse() error {
 		case '"':
 			//err = p.scanString()
 		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			first := typ
+			//first := typ
 			typ = '1'
 			//err = p.scanNumber(first)
 		case 't':
@@ -178,6 +182,9 @@ func (p *parser) parse() error {
 			err = p.scanLiteral(falseTrail)
 		case 'n':
 			err = p.scanLiteral(nullTrail)
+		case eof:
+			// TODO: if a token was required, error
+			break loop
 
 		default:
 			err = fmt.Errorf("invalid character: %#U", typ)

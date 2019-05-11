@@ -1,10 +1,62 @@
 package zerojson
 
 import (
+	"bytes"
+	"fmt"
+	"io"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
+
+func TestParser(t *testing.T) {
+	cases := []struct {
+		in, out string
+		err     error
+	}{
+		{"", "", nil},
+		{" \t\n ", "", nil},
+		{"null", "0: n: null", nil},
+		{"true", "0: t: true", nil},
+		{"false", "0: f: false", nil},
+		{" null", "1: n: null", nil},
+		{"\ttrue", "1: t: true", nil},
+		{"\n false", "2: f: false", nil},
+		{" null ", "1: n: null", nil},
+		{"\ttrue\t", "1: t: true", nil},
+		{"\n false\n ", "2: f: false", nil},
+		{"nulltruefalse", "0: n: null\n4: t: true\n8: f: false", nil},
+	}
+
+	for _, c := range cases {
+		t.Run(c.in, func(t *testing.T) {
+			var buf bytes.Buffer
+
+			p := parser{
+				input: []byte(c.in),
+				emit: func(offset int, typ byte, v []byte, err error) error {
+					if err == io.EOF {
+						return nil
+					}
+					fmt.Fprintf(&buf, "%d: %c: %s\n", offset, typ, string(v))
+					return err
+				},
+			}
+			err := p.parse()
+			if c.err != nil {
+				require.Error(t, err)
+				require.Equal(t, c.err, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Equal(t, strings.TrimSpace(c.out), strings.TrimSpace(buf.String()))
+		})
+	}
+}
 
 func TestStack(t *testing.T) {
 	seed := time.Now().UnixNano()
