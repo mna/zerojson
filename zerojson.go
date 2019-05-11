@@ -27,6 +27,10 @@ const (
 	// a string (quotation mark U+0022, reverse solidus U+005C, and the control characters
 	// U+0000 to U+001F).
 	ErrInvalidCodePoint errorString = "invalid code point"
+
+	// ErrIncompleteHexEsc is the error representing an invalid \uXXXX hexadecimal
+	// escape sequence in a string value.
+	ErrIncompleteHexEsc errorString = "incomplete hexadecimal escape sequence"
 )
 
 // JSON supports 7 different values:
@@ -208,22 +212,24 @@ loop:
 
 func (p *parser) scanString() error {
 	for p.cur != '"' {
-		switch cur := p.cur; {
-		case cur == '\\':
-			// TODO: parse escape
+		switch {
+		case p.cur == '\\':
 			p.advance()
 			if err := p.scanEscape(); err != nil {
 				return err
 			}
 		case p.eof():
 			return ErrUnclosedString
-		case cur <= 0x1F:
+		case p.cur <= 0x1F:
 			// do not advance, the control character will be considered outside
 			// the string and will generate a distinct ErrInvalidCodePoint.
 			return ErrUnclosedString
+		default:
+			p.advance()
 		}
-		p.advance()
 	}
+	// advance past the closing '"'
+	p.advance()
 	return nil
 }
 
@@ -232,15 +238,31 @@ func (p *parser) scanEscape() error {
 	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
 		p.advance()
 		return nil
+
 	case 'u', 'U':
-		// TODO: scan 4 hex digits
-		return nil
+		p.advance()
+		return p.scanFourHex()
+
 	default:
 		// invalid escape, move back to previous byte and report unclosed
 		// string, then treat the single backslash as an invalid code point.
 		p.back()
 		return ErrUnclosedString
 	}
+}
+
+func (p *parser) scanFourHex() error {
+	for i := 0; i < 4; i++ {
+		switch {
+		case '0' <= p.cur && p.cur <= '9':
+		case 'a' <= p.cur && p.cur <= 'f':
+		case 'A' <= p.cur && p.cur <= 'F':
+		default:
+			return ErrIncompleteHexEsc
+		}
+		p.advance()
+	}
+	return nil
 }
 
 func (p *parser) scanToken(trail string) error {

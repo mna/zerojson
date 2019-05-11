@@ -34,6 +34,15 @@ func TestParser(t *testing.T) {
 		{"\ttrue\t", "1: t: true", nil},
 		{"\n false\n ", "2: f: false", nil},
 		{"nulltruefalse", "0: n: null\n4: t: true\n8: f: false", nil},
+
+		{`""`, `0: ": ""`, nil},
+		{`"a"`, `0: ": "a"`, nil},
+		{" \t\n" + `"" `, `3: ": ""`, nil},
+		{`"a\bc\"\t\n\\\u0123"`, `0: ": "a\bc\"\t\n\\\u0123"`, nil},
+		{`"\"`, "0: \": \"\\\"", ErrUnclosedString},
+		{`"\a"`, "0: \": \"", ErrUnclosedString},
+		{`"\uabc"`, "0: \": \"\\uabc", ErrIncompleteHexEsc},
+		{"\"\x00\"", "0: \": \"", ErrUnclosedString},
 	}
 
 	for _, c := range cases {

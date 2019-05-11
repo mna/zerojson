@@ -18,6 +18,10 @@ func BenchmarkNull(b *testing.B) {
 	benchmarkInput(b, "null")
 }
 
+func BenchmarkString(b *testing.B) {
+	benchmarkInput(b, `"a\bcde\fghijklm\nopq\rs\t\uaB12vwxyz\"\\\/"`)
+}
+
 func benchmarkInput(b *testing.B, input string) {
 	p := parser{
 		input: []byte(fmt.Sprintf(" %s ", input)),
