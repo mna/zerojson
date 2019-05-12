@@ -164,7 +164,7 @@ func TestParser(t *testing.T) {
 7: }: }
 `, nil},
 
-		{"{", "0: {: {", nil},
+		{"{", "0: {: {\n2: \x00:", io.ErrUnexpectedEOF},
 	}
 
 	for _, c := range cases {
@@ -180,6 +180,7 @@ func TestParser(t *testing.T) {
 					fmt.Fprintf(&buf, "%d: %c: %s\n", offset, typ, string(v))
 					return err
 				},
+				debug: true,
 			}
 			err := p.parse()
 			require.Equal(t, strings.TrimSpace(c.out), strings.TrimSpace(buf.String()))

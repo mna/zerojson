@@ -156,6 +156,8 @@ type parser struct {
 }
 
 func (p *parser) parse() error {
+	finalErr := io.EOF
+
 	// bootstrap execution
 	p.pos = -1
 	p.advance()
@@ -169,13 +171,13 @@ loop:
 			err error
 		)
 
-		start := p.pos
+		start, atEOF := p.pos, p.eof()
 		typ = p.cur
 		p.advance()
 
 		if p.debug {
 			peek := p.stack.peek()
-			fmt.Printf("%d: stack=%c ; allow=%c ; char=%c\n", start, peek, typ, p.allow)
+			fmt.Printf("%d: stack=%c ; allow=%c ; atEOF=%t ; char=%c\n", start, peek, p.allow, atEOF, typ)
 		}
 
 		switch p.allow {
@@ -183,6 +185,10 @@ loop:
 			if typ == ':' {
 				p.allow = '>'
 				continue
+			}
+			if atEOF {
+				finalErr = io.ErrUnexpectedEOF
+				break loop
 			}
 			err = ErrInvalidCodePoint
 
@@ -208,6 +214,10 @@ loop:
 					p.allow = 0
 				}
 			} else {
+				if atEOF {
+					finalErr = io.ErrUnexpectedEOF
+					break loop
+				}
 				err = ErrInvalidCodePoint
 			}
 
@@ -228,6 +238,10 @@ loop:
 				}
 
 			default:
+				if atEOF {
+					finalErr = io.ErrUnexpectedEOF
+					break loop
+				}
 				err = ErrInvalidCodePoint
 			}
 
@@ -270,8 +284,10 @@ loop:
 				err = p.scanToken(nullTrail)
 
 			default:
-				if p.eof() {
-					// TODO: if a token was required, error
+				if atEOF {
+					if p.allow == '>' {
+						finalErr = io.ErrUnexpectedEOF
+					}
 					break loop
 				}
 				err = ErrInvalidCodePoint
@@ -282,7 +298,7 @@ loop:
 			return e
 		}
 	}
-	return p.emit(p.pos, p.cur, nil, io.EOF)
+	return p.emit(p.pos, p.cur, nil, finalErr)
 }
 
 func (p *parser) scanNumber(first byte) error {
