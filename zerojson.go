@@ -1,6 +1,7 @@
 package zerojson
 
 import (
+	"fmt"
 	"io"
 )
 
@@ -12,14 +13,9 @@ func (e errorString) Error() string {
 }
 
 const (
-	// ErrIncompleteToken is the error representing an incomplete true, false or
-	// null token.
-	ErrIncompleteToken errorString = "incomplete token"
-
-	// ErrUnclosedString is the error representing an unclosed string value, i.e.
-	// when the opening quote was encountered, but EOF was reached before the closing
-	// quote, or an unescaped code point that must be escaped is found.
-	ErrUnclosedString errorString = "unclosed string"
+	// ErrIncompleteValue is the error representing an incomplete true, false or
+	// null token, an unclosed string, object or array, or an incomplete number.
+	ErrIncompleteValue errorString = "incomplete value"
 
 	// ErrInvalidCodePoint is the error representing an invalid code point. This is
 	// any code point disallowed in the JSON grammar (e.g. "!" outside a string value),
@@ -31,9 +27,6 @@ const (
 	// ErrIncompleteHexEsc is the error representing an invalid \uXXXX hexadecimal
 	// escape sequence in a string value.
 	ErrIncompleteHexEsc errorString = "incomplete hexadecimal escape sequence"
-
-	// ErrIncompleteNumber is the error representing an invalid number value.
-	ErrIncompleteNumber errorString = "incomplete number"
 )
 
 // JSON supports 7 different values:
@@ -47,10 +40,6 @@ const (
 // - Null, starting with 'n'
 //
 // Of those, Object and Array can nest and as such require a stack.
-// However, since String and Number can be arbitrarily long, when tokenizing
-// with a limited buffer, those values may be broken down in multiple chunks
-// too.
-//
 // Also, when processing an Object, the parser must keep track of whether
 // it is processing a key or a value (both may be strings).
 
@@ -163,6 +152,7 @@ type parser struct {
 	allow byte // '\x00'=any value, '<'=key, '>'=value, ':'=colon, ','=comma or ']' or '}'
 	pos   int
 	stack stack
+	debug bool
 }
 
 func (p *parser) parse() error {
@@ -182,6 +172,11 @@ loop:
 		start := p.pos
 		typ = p.cur
 		p.advance()
+
+		if p.debug {
+			peek := p.stack.peek()
+			fmt.Printf("%d: stack=%c ; allow=%c ; char=%c\n", start, peek, typ, p.allow)
+		}
 
 		switch p.allow {
 		case ':':
@@ -239,6 +234,19 @@ loop:
 		default:
 			if p.allow == '>' {
 				p.allow = ','
+
+				// special case for '>', if inside an array, can be a ']'
+				if inside := p.stack.peek(); inside == '[' && typ == ']' {
+					p.stack.pop()
+					peek := p.stack.peek()
+					switch peek {
+					case '{', '[':
+						p.allow = ','
+					default:
+						p.allow = 0
+					}
+					break
+				}
 			}
 
 			switch typ {
@@ -284,7 +292,7 @@ func (p *parser) scanNumber(first byte) error {
 			first = p.cur
 			p.advance()
 		} else {
-			return ErrIncompleteNumber
+			return ErrIncompleteValue
 		}
 	}
 
@@ -304,7 +312,7 @@ func (p *parser) scanNumber(first byte) error {
 			p.advance()
 		}
 		if !digitSeen {
-			return ErrIncompleteNumber
+			return ErrIncompleteValue
 		}
 	}
 
@@ -321,7 +329,7 @@ func (p *parser) scanNumber(first byte) error {
 			p.advance()
 		}
 		if !digitSeen {
-			return ErrIncompleteNumber
+			return ErrIncompleteValue
 		}
 	}
 
@@ -337,11 +345,11 @@ func (p *parser) scanString() error {
 				return err
 			}
 		case p.eof():
-			return ErrUnclosedString
+			return ErrIncompleteValue
 		case p.cur <= 0x1F:
 			// do not advance, the control character will be considered outside
 			// the string and will generate a distinct ErrInvalidCodePoint.
-			return ErrUnclosedString
+			return ErrIncompleteValue
 		default:
 			p.advance()
 		}
@@ -365,7 +373,7 @@ func (p *parser) scanEscape() error {
 		// invalid escape, move back to previous byte and report unclosed
 		// string, then treat the single backslash as an invalid code point.
 		p.back()
-		return ErrUnclosedString
+		return ErrIncompleteValue
 	}
 }
 
@@ -386,7 +394,7 @@ func (p *parser) scanFourHex() error {
 func (p *parser) scanToken(trail string) error {
 	for _, b := range []byte(trail) {
 		if p.cur != b {
-			return ErrIncompleteToken
+			return ErrIncompleteValue
 		}
 		p.advance()
 	}

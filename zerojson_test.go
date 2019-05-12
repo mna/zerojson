@@ -20,9 +20,9 @@ func TestParser(t *testing.T) {
 		{"", "", nil},
 		{" \t\n ", "", nil},
 
-		{" nul ", "1: n: nul", ErrIncompleteToken},
-		{"t", "0: t: t", ErrIncompleteToken},
-		{"\t\n fa", "3: f: fa", ErrIncompleteToken},
+		{" nul ", "1: n: nul", ErrIncompleteValue},
+		{"t", "0: t: t", ErrIncompleteValue},
+		{"\t\n fa", "3: f: fa", ErrIncompleteValue},
 
 		{"null", "0: n: null", nil},
 		{"true", "0: t: true", nil},
@@ -39,10 +39,11 @@ func TestParser(t *testing.T) {
 		{`"a"`, `0: ": "a"`, nil},
 		{" \t\n" + `"" `, `3: ": ""`, nil},
 		{`"a\bc\"\t\n\\\u0123"`, `0: ": "a\bc\"\t\n\\\u0123"`, nil},
-		{`"\"`, "0: \": \"\\\"", ErrUnclosedString},
-		{`"\a"`, "0: \": \"", ErrUnclosedString},
+		{`"`, "0: \": \"", ErrIncompleteValue},
+		{`"\"`, "0: \": \"\\\"", ErrIncompleteValue},
+		{`"\a"`, "0: \": \"", ErrIncompleteValue},
 		{`"\uabc"`, "0: \": \"\\uabc", ErrIncompleteHexEsc},
-		{"\"\x00\"", "0: \": \"", ErrUnclosedString},
+		{"\"\x00\"", "0: \": \"", ErrIncompleteValue},
 
 		{"0", "0: 1: 0", nil},
 		{"1", "0: 1: 1", nil},
@@ -54,7 +55,7 @@ func TestParser(t *testing.T) {
 		{"7", "0: 1: 7", nil},
 		{"8", "0: 1: 8", nil},
 		{"9", "0: 1: 9", nil},
-		{"00", "0: 1: 0\n1: 1: 0\n", nil}, // TODO: would it be better to error?
+		{"00", "0: 1: 0\n1: 1: 0\n", nil},
 		{"-0", "0: 1: -0", nil},
 		{"-1", "0: 1: -1", nil},
 		{"-2", "0: 1: -2", nil},
@@ -65,12 +66,13 @@ func TestParser(t *testing.T) {
 		{"-7", "0: 1: -7", nil},
 		{"-8", "0: 1: -8", nil},
 		{"-9", "0: 1: -9", nil},
-		{"-01", "0: 1: -0\n2: 1: 1", nil}, // TODO: same
+		{"-01", "0: 1: -0\n2: 1: 1", nil},
 		{"1234567890", "0: 1: 1234567890", nil},
 		{"-1234567890", "0: 1: -1234567890", nil},
 		{"1.0123456789", "0: 1: 1.0123456789", nil},
-		{"1.", "0: 1: 1.", ErrIncompleteNumber},
-		{"-", "0: 1: -", ErrIncompleteNumber},
+		{"1.", "0: 1: 1.", ErrIncompleteValue},
+		{"-", "0: 1: -", ErrIncompleteValue},
+		{"-1e", "0: 1: -1e", ErrIncompleteValue},
 		{"0.123456789", "0: 1: 0.123456789", nil},
 		{"-0.123456789", "0: 1: -0.123456789", nil},
 
@@ -98,6 +100,71 @@ func TestParser(t *testing.T) {
 
 		{"{}", "0: {: {\n1: }: }", nil},
 		{`{"a" : 1}`, "0: {: {\n1: \": \"a\"\n7: 1: 1\n8: }: }", nil},
+		{` {"a" : 1,"b":true , "c" : "d" } `, `
+1: {: {
+2: ": "a"
+8: 1: 1
+10: ": "b"
+14: t: true
+21: ": "c"
+27: ": "d"
+31: }: }
+`, nil},
+		{`{"a": {"b": {"c": "d", "e": 1}, "f": null}}`, `
+0: {: {
+1: ": "a"
+6: {: {
+7: ": "b"
+12: {: {
+13: ": "c"
+18: ": "d"
+23: ": "e"
+28: 1: 1
+29: }: }
+32: ": "f"
+37: n: null
+41: }: }
+42: }: }
+`, nil},
+
+		{"[]", "0: [: [\n1: ]: ]", nil},
+		{"[true]", "0: [: [\n1: t: true\n5: ]: ]", nil},
+		{"[true,1 , false ]", `
+0: [: [
+1: t: true
+6: 1: 1
+10: f: false
+16: ]: ]
+`, nil},
+
+		{`[1.02 , "a\b\"" , [ null, [] ], false]`, `
+0: [: [
+1: 1: 1.02
+8: ": "a\b\""
+18: [: [
+20: n: null
+26: [: [
+27: ]: ]
+29: ]: ]
+32: f: false
+37: ]: ]
+`, nil},
+
+		{`[{}]`, `
+0: [: [
+1: {: {
+2: }: }
+3: ]: ]
+`, nil},
+		{`{"": []}`, `
+0: {: {
+1: ": ""
+5: [: [
+6: ]: ]
+7: }: }
+`, nil},
+
+		{"{", "0: {: {", nil},
 	}
 
 	for _, c := range cases {
@@ -115,14 +182,14 @@ func TestParser(t *testing.T) {
 				},
 			}
 			err := p.parse()
+			require.Equal(t, strings.TrimSpace(c.out), strings.TrimSpace(buf.String()))
+
 			if c.err != nil {
 				require.Error(t, err)
 				require.Equal(t, c.err, err)
 			} else {
 				require.NoError(t, err)
 			}
-
-			require.Equal(t, strings.TrimSpace(c.out), strings.TrimSpace(buf.String()))
 		})
 	}
 }

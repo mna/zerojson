@@ -27,7 +27,11 @@ func BenchmarkNumber(b *testing.B) {
 }
 
 func BenchmarkSmallObject(b *testing.B) {
-	benchmarkInput(b, `{"key": true}`)
+	benchmarkInput(b, `{"active": true, "name": "Foo Bar", "age": 42}`)
+}
+
+func BenchmarkSmallArray(b *testing.B) {
+	benchmarkInput(b, `["a string", -10.234, false, null]`)
 }
 
 func benchmarkInput(b *testing.B, input string) {
