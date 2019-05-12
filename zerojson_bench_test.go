@@ -26,6 +26,10 @@ func BenchmarkNumber(b *testing.B) {
 	benchmarkInput(b, `123.456e+7890`)
 }
 
+func BenchmarkSmallObject(b *testing.B) {
+	benchmarkInput(b, `{"key": true}`)
+}
+
 func benchmarkInput(b *testing.B, input string) {
 	p := parser{
 		input: []byte(fmt.Sprintf(" %s ", input)),
