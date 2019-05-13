@@ -72,22 +72,34 @@ func (s *stack) push(v byte) {
 	s.depth++
 	s.cur = v
 
-	// set bit to 1 for Object, 0 for Array, by dividing the byte
-	// by '{'. That is:
-	// '{' / '{' == 1 ==> Object
-	// '[' / '{' == 0 ==> Array
-	bit := uint64(v / '{')
+	var fn func(uint, uint64) uint64
+	if v == '{' {
+		fn = setBit
+	} else {
+		fn = unsetBit
+	}
 
 	if wordIndex < staticStackSize {
-		s.static[wordIndex] |= bit << uint(bitIndex)
+		s.static[wordIndex] = fn(uint(bitIndex), s.static[wordIndex])
 		return
 	}
 
 	wordIndex -= staticStackSize
 	if wordIndex >= len(s.dynamic) {
+		if wordIndex > len(s.dynamic) {
+			panic("stack wordIndex jumped ahead")
+		}
 		s.dynamic = append(s.dynamic, 0)
 	}
-	s.dynamic[wordIndex] |= bit << uint(bitIndex)
+	s.dynamic[wordIndex] = fn(uint(bitIndex), s.dynamic[wordIndex])
+}
+
+func setBit(at uint, word uint64) uint64 {
+	return word | 1<<at
+}
+
+func unsetBit(at uint, word uint64) uint64 {
+	return word &^ (1 << at)
 }
 
 func (s *stack) peek() byte {
@@ -117,6 +129,9 @@ func (s *stack) peek() byte {
 func (s *stack) pop() byte {
 	b := s.peek()
 	s.depth--
+	if s.depth < 0 {
+		panic("negative stack depth")
+	}
 	s.cur = 0 // unset, will need to be read on peek
 	return b
 }
@@ -177,7 +192,7 @@ loop:
 
 		if p.debug {
 			peek := p.stack.peek()
-			fmt.Printf("%d: stack=%c ; allow=%c ; atEOF=%t ; char=%c\n", start, peek, p.allow, atEOF, typ)
+			fmt.Printf("%d: stack=%c [%d : %b] ; allow=%c ; atEOF=%t ; char=%c\n", start, peek, p.stack.depth, p.stack.static[0], p.allow, atEOF, typ)
 		}
 
 		switch p.allow {
@@ -195,7 +210,7 @@ loop:
 		case ',':
 			closing := p.stack.peek() + 2 // turn '[' or '{' to ']' or '}'
 			if typ == ',' {
-				// expect another value in array or anothery key in object
+				// expect another value in array or another key in object
 				if closing == '}' {
 					p.allow = '<'
 				} else {
@@ -246,7 +261,8 @@ loop:
 			}
 
 		default:
-			if p.allow == '>' {
+			allow := p.allow
+			if allow == '>' {
 				p.allow = ','
 
 				// special case for '>', if inside an array, can be a ']'
@@ -285,7 +301,7 @@ loop:
 
 			default:
 				if atEOF {
-					if p.allow == '>' {
+					if allow == '>' {
 						finalErr = io.ErrUnexpectedEOF
 					}
 					break loop
@@ -362,7 +378,7 @@ func (p *parser) scanString() error {
 			}
 		case p.eof():
 			return ErrIncompleteValue
-		case p.cur <= 0x1F:
+		case p.cur < 0x20:
 			// do not advance, the control character will be considered outside
 			// the string and will generate a distinct ErrInvalidCodePoint.
 			return ErrIncompleteValue
@@ -423,7 +439,7 @@ func (p *parser) eof() bool {
 
 func (p *parser) advance() {
 	if p.pos >= len(p.input)-1 {
-		p.pos++
+		p.pos = len(p.input)
 		p.cur = 0
 		return
 	}

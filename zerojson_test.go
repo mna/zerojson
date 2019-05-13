@@ -4,13 +4,43 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"io/ioutil"
 	"math/rand"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestParser_Testdata(t *testing.T) {
+	// parse each JSON document in testdata/ directory, make sure it parses
+	// without error.
+	files, err := ioutil.ReadDir("testdata")
+	require.NoError(t, err)
+	for _, file := range files {
+		if ext := filepath.Ext(file.Name()); ext != ".json" {
+			continue
+		}
+		t.Run(file.Name(), func(t *testing.T) {
+			b, err := ioutil.ReadFile(filepath.Join("testdata", file.Name()))
+			require.NoError(t, err)
+
+			p := parser{
+				input: b,
+				emit: func(offset int, typ byte, v []byte, err error) error {
+					if err != nil && err != io.EOF {
+						return fmt.Errorf("%d: %c: %s: %v", offset, typ, string(v), err)
+					}
+					return nil
+				},
+			}
+			err = p.parse()
+			require.NoError(t, err)
+		})
+	}
+}
 
 func TestParser(t *testing.T) {
 	cases := []struct {
@@ -156,6 +186,14 @@ func TestParser(t *testing.T) {
 2: }: }
 3: ]: ]
 `, nil},
+		{`[{},{}]`, `
+0: [: [
+1: {: {
+2: }: }
+4: {: {
+5: }: }
+6: ]: ]
+`, nil},
 		{`{"": []}`, `
 0: {: {
 1: ": ""
@@ -164,7 +202,19 @@ func TestParser(t *testing.T) {
 7: }: }
 `, nil},
 
-		{"{", "0: {: {\n2: \x00:", io.ErrUnexpectedEOF},
+		{"{", "0: {: {\n1: \x00:", io.ErrUnexpectedEOF},
+		{`{"x`, "0: {: {\n1: \": \"x", ErrIncompleteValue},
+		{`{"x"`, "0: {: {\n1: \": \"x\"\n4: \x00:", io.ErrUnexpectedEOF},
+		{`{"x":`, "0: {: {\n1: \": \"x\"\n5: \x00:", io.ErrUnexpectedEOF},
+		{`{"x": 0`, "0: {: {\n1: \": \"x\"\n6: 1: 0\n7: \x00:", io.ErrUnexpectedEOF},
+		{`{"x": 0,`, "0: {: {\n1: \": \"x\"\n6: 1: 0\n8: \x00:", io.ErrUnexpectedEOF},
+		{`{"x",`, "0: {: {\n1: \": \"x\"\n4: ,: ,", ErrInvalidCodePoint},
+
+		{"[", "0: [: [\n1: \x00:", io.ErrUnexpectedEOF},
+		{`["x`, "0: [: [\n1: \": \"x", ErrIncompleteValue},
+		{"[1", "0: [: [\n1: 1: 1\n2: \x00:", io.ErrUnexpectedEOF},
+		{"[1,", "0: [: [\n1: 1: 1\n3: \x00:", io.ErrUnexpectedEOF},
+		{"[1,[]", "0: [: [\n1: 1: 1\n3: [: [\n4: ]: ]\n5: \x00:", io.ErrUnexpectedEOF},
 	}
 
 	for _, c := range cases {
@@ -180,7 +230,6 @@ func TestParser(t *testing.T) {
 					fmt.Fprintf(&buf, "%d: %c: %s\n", offset, typ, string(v))
 					return err
 				},
-				debug: true,
 			}
 			err := p.parse()
 			require.Equal(t, strings.TrimSpace(c.out), strings.TrimSpace(buf.String()))

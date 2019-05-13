@@ -1,21 +1,24 @@
 package zerojson
 
 import (
-	"fmt"
 	"io"
+	"io/ioutil"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func BenchmarkTrue(b *testing.B) {
-	benchmarkInput(b, "true")
+	benchmarkInput(b, " true ")
 }
 
 func BenchmarkFalse(b *testing.B) {
-	benchmarkInput(b, "false")
+	benchmarkInput(b, " false ")
 }
 
 func BenchmarkNull(b *testing.B) {
-	benchmarkInput(b, "null")
+	benchmarkInput(b, " null ")
 }
 
 func BenchmarkString(b *testing.B) {
@@ -34,9 +37,25 @@ func BenchmarkSmallArray(b *testing.B) {
 	benchmarkInput(b, `["a string", -10.234, false, null]`)
 }
 
+func BenchmarkTestdata(b *testing.B) {
+	files, err := ioutil.ReadDir("testdata")
+	require.NoError(b, err)
+	for _, file := range files {
+		if ext := filepath.Ext(file.Name()); ext != ".json" {
+			continue
+		}
+
+		b.Run(file.Name(), func(b *testing.B) {
+			input, err := ioutil.ReadFile(filepath.Join("testdata", file.Name()))
+			require.NoError(b, err)
+			benchmarkInput(b, string(input))
+		})
+	}
+}
+
 func benchmarkInput(b *testing.B, input string) {
 	p := parser{
-		input: []byte(fmt.Sprintf(" %s ", input)),
+		input: []byte(input),
 		emit: func(offset int, typ byte, v []byte, err error) error {
 			if err == io.EOF {
 				return nil
