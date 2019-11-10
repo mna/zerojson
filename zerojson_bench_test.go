@@ -4,6 +4,7 @@ import (
 	"io"
 	"io/ioutil"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,10 @@ func BenchmarkSmallObject(b *testing.B) {
 
 func BenchmarkSmallArray(b *testing.B) {
 	benchmarkInput(b, `["a string", -10.234, false, null]`)
+}
+
+func BenchmarkDeeplyNested(b *testing.B) {
+	benchmarkInput(b, strings.Repeat("[", 1_000_000)+strings.Repeat("]", 1_000_000))
 }
 
 func BenchmarkTestdata(b *testing.B) {

@@ -67,6 +67,10 @@ func BenchmarkStdlibDecoderSmallArray(b *testing.B) {
 	benchmarkStdlibDecoderInput(b, `["a string", -10.234, false, null]`)
 }
 
+func BenchmarkStdlibUnmarshalDeeplyNested(b *testing.B) {
+	benchmarkStdlibUnmarshalInput(b, strings.Repeat("[", 1_000_000)+strings.Repeat("]", 1_000_000))
+}
+
 func BenchmarkStdlibUnmarshalTestdata(b *testing.B) {
 	files, err := ioutil.ReadDir("testdata")
 	require.NoError(b, err)
