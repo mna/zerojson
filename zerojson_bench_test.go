@@ -10,39 +10,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func BenchmarkTrue(b *testing.B) {
+func BenchmarkZerojsonTrue(b *testing.B) {
 	benchmarkInput(b, " true ")
 }
 
-func BenchmarkFalse(b *testing.B) {
+func BenchmarkZerojsonFalse(b *testing.B) {
 	benchmarkInput(b, " false ")
 }
 
-func BenchmarkNull(b *testing.B) {
+func BenchmarkZerojsonNull(b *testing.B) {
 	benchmarkInput(b, " null ")
 }
 
-func BenchmarkString(b *testing.B) {
+func BenchmarkZerojsonString(b *testing.B) {
 	benchmarkInput(b, `"a\bcde\fghijklm\nopq\rs\t\uaB12vwxyz\"\\\/"`)
 }
 
-func BenchmarkNumber(b *testing.B) {
+func BenchmarkZerojsonNumber(b *testing.B) {
 	benchmarkInput(b, `123.456e+7890`)
 }
 
-func BenchmarkSmallObject(b *testing.B) {
+func BenchmarkZerojsonSmallObject(b *testing.B) {
 	benchmarkInput(b, `{"active": true, "name": "Foo Bar", "age": 42}`)
 }
 
-func BenchmarkSmallArray(b *testing.B) {
+func BenchmarkZerojsonSmallArray(b *testing.B) {
 	benchmarkInput(b, `["a string", -10.234, false, null]`)
 }
 
-func BenchmarkDeeplyNested(b *testing.B) {
+func BenchmarkZerojsonDeeplyNested(b *testing.B) {
 	benchmarkInput(b, strings.Repeat("[", 1_000_000)+strings.Repeat("]", 1_000_000))
 }
 
-func BenchmarkTestdata(b *testing.B) {
+func BenchmarkZerojsonTestdata(b *testing.B) {
 	files, err := ioutil.ReadDir("testdata")
 	require.NoError(b, err)
 	for _, file := range files {
