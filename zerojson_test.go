@@ -7,6 +7,7 @@ import (
 	"io/ioutil"
 	"math/rand"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -296,5 +297,38 @@ func TestStack(t *testing.T) {
 		if got := s.peek(); got != 0 {
 			t.Fatalf("peek when empty should be 0, got %#U", got)
 		}
+	}
+}
+
+func TestParser_Depth(t *testing.T) {
+	depths := []int{1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000}
+	for _, depth := range depths {
+		t.Run(strconv.Itoa(depth), func(t *testing.T) {
+			var open, clos int
+
+			p := parser{
+				input: append(bytes.Repeat([]byte{'['}, depth), bytes.Repeat([]byte{']'}, depth)...),
+				emit: func(offset int, typ byte, v []byte, err error) error {
+					if err == io.EOF {
+						return nil
+					}
+
+					switch typ {
+					case '[':
+						open++
+					case ']':
+						clos++
+					default:
+						t.Fatalf("unexpected JSON token type: %c", typ)
+					}
+					return err
+				},
+			}
+
+			err := p.parse()
+			require.NoError(t, err)
+			require.Equal(t, depth, open)
+			require.Equal(t, depth, clos)
+		})
 	}
 }
