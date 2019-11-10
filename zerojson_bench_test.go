@@ -57,6 +57,7 @@ func benchmarkInput(b *testing.B, input string) {
 	p := parser{
 		input: []byte(input),
 		emit: func(offset int, typ byte, v []byte, err error) error {
+			//fmt.Printf("[%c] %v\n", typ, string(v))
 			if err == io.EOF {
 				return nil
 			}
