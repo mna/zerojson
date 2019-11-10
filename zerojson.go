@@ -195,6 +195,8 @@ loop:
 			fmt.Printf("%d: stack=%c [%d : %b] ; allow=%c ; atEOF=%t ; char=%c\n", start, peek, p.stack.depth, p.stack.static[0], p.allow, atEOF, typ)
 		}
 
+		// TODO: probably need to emit ':' and ',' to keep track of where we are (key vs value),
+		// or add a "role" arg that indicates key, value or array value?
 		switch p.allow {
 		case ':':
 			if typ == ':' {
