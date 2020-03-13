@@ -138,8 +138,10 @@ func (s *stack) pop() byte {
 
 type parser struct {
 	// immutable fields
+
 	// input is the data to parse
 	input []byte
+
 	// emit is called for each parsed tokens with the type of token, the
 	// value and an error if the token is an invalid token. If the function returns
 	// an error, the parsing stops, otherwise it continues with the next
