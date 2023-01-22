@@ -1,7 +1,7 @@
 package zerojson
 
 import (
-	"io/ioutil"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,7 +43,7 @@ func BenchmarkFastjsonDeeplyNested(b *testing.B) {
 }
 
 func BenchmarkFastjsonTestdata(b *testing.B) {
-	files, err := ioutil.ReadDir("testdata")
+	files, err := os.ReadDir("testdata")
 	require.NoError(b, err)
 	for _, file := range files {
 		if ext := filepath.Ext(file.Name()); ext != ".json" {
@@ -51,7 +51,7 @@ func BenchmarkFastjsonTestdata(b *testing.B) {
 		}
 
 		b.Run(file.Name(), func(b *testing.B) {
-			input, err := ioutil.ReadFile(filepath.Join("testdata", file.Name()))
+			input, err := os.ReadFile(filepath.Join("testdata", file.Name()))
 			require.NoError(b, err)
 			benchmarkFastjsonInput(b, string(input))
 		})

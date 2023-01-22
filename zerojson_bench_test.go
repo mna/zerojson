@@ -2,7 +2,7 @@ package zerojson
 
 import (
 	"io"
-	"io/ioutil"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,7 +43,7 @@ func BenchmarkZerojsonDeeplyNested(b *testing.B) {
 }
 
 func BenchmarkZerojsonTestdata(b *testing.B) {
-	files, err := ioutil.ReadDir("testdata")
+	files, err := os.ReadDir("testdata")
 	require.NoError(b, err)
 	for _, file := range files {
 		if ext := filepath.Ext(file.Name()); ext != ".json" {
@@ -51,7 +51,7 @@ func BenchmarkZerojsonTestdata(b *testing.B) {
 		}
 
 		b.Run(file.Name(), func(b *testing.B) {
-			input, err := ioutil.ReadFile(filepath.Join("testdata", file.Name()))
+			input, err := os.ReadFile(filepath.Join("testdata", file.Name()))
 			require.NoError(b, err)
 			benchmarkInput(b, string(input))
 		})
@@ -71,7 +71,7 @@ func benchmarkInput(b *testing.B, input string) {
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		p.stack = stack{}
+		p.stack.reset()
 		if err := p.parse(); err != nil {
 			b.Fatal(err)
 		}

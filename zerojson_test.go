@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"math/rand"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -223,7 +223,7 @@ func TestParser_Testdata(t *testing.T) {
 
 	// parse each JSON document in testdata/ directory, make sure it parses
 	// without error.
-	files, err := ioutil.ReadDir("testdata")
+	files, err := os.ReadDir("testdata")
 	require.NoError(t, err)
 	for _, file := range files {
 		if ext := filepath.Ext(file.Name()); ext != ".json" {
@@ -231,7 +231,7 @@ func TestParser_Testdata(t *testing.T) {
 		}
 
 		t.Run(file.Name(), func(t *testing.T) {
-			b, err := ioutil.ReadFile(filepath.Join("testdata", file.Name()))
+			b, err := os.ReadFile(filepath.Join("testdata", file.Name()))
 			require.NoError(t, err)
 
 			var buf bytes.Buffer

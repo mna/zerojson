@@ -3,7 +3,7 @@ package zerojson
 import (
 	"encoding/json"
 	"io"
-	"io/ioutil"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -72,7 +72,7 @@ func BenchmarkStdlibUnmarshalDeeplyNested(b *testing.B) {
 }
 
 func BenchmarkStdlibUnmarshalTestdata(b *testing.B) {
-	files, err := ioutil.ReadDir("testdata")
+	files, err := os.ReadDir("testdata")
 	require.NoError(b, err)
 	for _, file := range files {
 		if ext := filepath.Ext(file.Name()); ext != ".json" {
@@ -80,7 +80,7 @@ func BenchmarkStdlibUnmarshalTestdata(b *testing.B) {
 		}
 
 		b.Run(file.Name(), func(b *testing.B) {
-			input, err := ioutil.ReadFile(filepath.Join("testdata", file.Name()))
+			input, err := os.ReadFile(filepath.Join("testdata", file.Name()))
 			require.NoError(b, err)
 			benchmarkStdlibUnmarshalInput(b, string(input))
 		})
@@ -99,16 +99,19 @@ func benchmarkStdlibUnmarshalInput(b *testing.B, input string) {
 	}
 }
 
+var Tok json.Token
+
 func benchmarkStdlibDecoderInput(b *testing.B, input string) {
 	r := strings.NewReader(input)
 	dec := json.NewDecoder(r)
 	dec.UseNumber()
 	b.ResetTimer()
 
+	var err error
 	for i := 0; i < b.N; i++ {
 		r.Reset(input)
 		for {
-			_, err := dec.Token()
+			Tok, err = dec.Token()
 			if err != nil {
 				if err == io.EOF {
 					break

@@ -61,6 +61,12 @@ type stack struct {
 	dynamic []uint64
 }
 
+func (s *stack) reset() {
+	s.depth = 0
+	s.cur = 0
+	s.dynamic = nil
+}
+
 // It is expected that v is either '{' or '['. Behaviour is undefined
 // if a different value is provided.
 func (s *stack) push(v byte) {
@@ -72,15 +78,8 @@ func (s *stack) push(v byte) {
 	s.depth++
 	s.cur = v
 
-	var fn func(uint, uint64) uint64
-	if v == '{' {
-		fn = setBit
-	} else {
-		fn = unsetBit
-	}
-
 	if wordIndex < staticStackSize {
-		s.static[wordIndex] = fn(uint(bitIndex), s.static[wordIndex])
+		s.static[wordIndex] = setBitFns[v](uint(bitIndex), s.static[wordIndex])
 		return
 	}
 
@@ -91,7 +90,7 @@ func (s *stack) push(v byte) {
 		}
 		s.dynamic = append(s.dynamic, 0)
 	}
-	s.dynamic[wordIndex] = fn(uint(bitIndex), s.dynamic[wordIndex])
+	s.dynamic[wordIndex] = setBitFns[v](uint(bitIndex), s.dynamic[wordIndex])
 }
 
 func setBit(at uint, word uint64) uint64 {
@@ -100,6 +99,11 @@ func setBit(at uint, word uint64) uint64 {
 
 func unsetBit(at uint, word uint64) uint64 {
 	return word &^ (1 << at)
+}
+
+var setBitFns = [...]func(uint, uint64) uint64{
+	'[': unsetBit,
+	'{': setBit,
 }
 
 func (s *stack) peek() byte {
@@ -135,6 +139,12 @@ func (s *stack) pop() byte {
 	s.cur = 0 // unset, will need to be read on peek
 	return b
 }
+
+// TODO: support streaming the value, so use an io.Reader and buffer it, and emit
+// the values with a JSON pointer indicating its path. The value can then be decoded
+// to a Go value using Value.Int/Uint/..., Value.Bool, Value.Null or Value.String.
+// Does not support json.Unmarshaler/json.TextDecoder because that requires loading
+// the full value in memory, incompatible with the streaming support.
 
 type parser struct {
 	// immutable fields
