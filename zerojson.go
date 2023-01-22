@@ -401,7 +401,7 @@ func (p *parser) scanEscape() error {
 		p.advance()
 		return nil
 
-	case 'u', 'U': // BUG: only lowercase 'u' is allowed according to the spec
+	case 'u':
 		p.advance()
 		return p.scanFourHex()
 

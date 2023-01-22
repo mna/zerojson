@@ -59,9 +59,11 @@ func BenchmarkFastjsonTestdata(b *testing.B) {
 }
 
 func benchmarkFastjsonInput(b *testing.B, input string) {
-	var p fastjson.Parser
+	//var p fastjson.Parser
 	for i := 0; i < b.N; i++ {
-		if _, err := p.Parse(input); err != nil {
+		// NOTE: p.Parse does not fully validate the JSON, see https://github.com/valyala/fastjson/issues/88
+		//if _, err := p.Parse(input); err != nil {
+		if err := fastjson.Validate(input); err != nil {
 			b.Fatal(err)
 		}
 	}
