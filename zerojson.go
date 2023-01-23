@@ -1,6 +1,8 @@
 package zerojson
 
 import (
+	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 )
@@ -146,11 +148,37 @@ func (s *stack) pop() byte {
 // Does not support json.Unmarshaler/json.TextDecoder because that requires loading
 // the full value in memory, incompatible with the streaming support.
 
+const (
+	minBufSize     = 128
+	defaultBufSize = 4096
+	initPathSize   = 512
+)
+
+func newParser(r io.Reader) *parser {
+	return newParserSize(r, defaultBufSize)
+}
+
+func newParserSize(r io.Reader, sz int) *parser {
+	if sz < minBufSize {
+		sz = minBufSize
+	}
+	br := bufio.NewReaderSize(r, sz)
+	return &parser{
+		sz:    sz,
+		br:    br,
+		value: make([]byte, 0, sz),
+		path:  make([]byte, 0, initPathSize),
+	}
+}
+
 type parser struct {
 	// immutable fields
 
-	// input is the data to parse
-	input []byte
+	// br is the buffered reader to stream input from
+	sz    int
+	br    *bufio.Reader
+	value []byte // capped to its capacity, emit as chunks beyond that
+	path  []byte // the json pointer value, grows as needed
 
 	// emit is called for each parsed tokens with the type of token, the
 	// value and an error if the token is an invalid token. If the function returns
@@ -168,58 +196,65 @@ type parser struct {
 	// 'f' : false (v is the full literal)
 	// 'n' : null (v is the full literal)
 	// other : unknown or eof, only provided with a non-nil err
-	//
-	// The value v is a slice into the original input, it should not be
-	// modified. If err is not nil, typ represents the type that it should
-	// have been had it been valid.
-	emit func(offset int, typ byte, v []byte, err error) error
 
 	// parser state
-	cur   byte
+	cur   byte // current byte
+	err   error
 	allow byte // '\x00'=any value, '<'=key, '>'=value, ':'=colon, ','=comma or ']' or '}'
-	pos   int
 	stack stack
 	debug bool
 }
 
-func (p *parser) parse() error {
-	finalErr := io.EOF
+// Buffered returns a reader of the data remaining in the parser's buffer. The
+// reader is valid until the next call to Parse.
+func (p *parser) Buffered() io.Reader {
+	n := p.br.Buffered()
+	b, _ := p.br.Peek(n)
+	return bytes.NewReader(b)
+}
 
-	// bootstrap execution
-	p.pos = -1
-	p.advance()
+func (p *parser) Reset(r io.Reader) {
+	p.err = nil
+	p.cur = 0
+	p.br.Reset(r)
+}
 
+func (p *parser) Parse(decodeFn func() error) error {
+	// initialize the state for every value parsed
+	p.value = p.value[:0]
+	p.path = p.path[:0]
+	p.stack.reset()
+	p.allow = 0
+	if p.err == nil && p.cur == 0 {
+		// advance to first byte
+		// TODO: can be an error, if the reader has NUL bytes in the stream
+		p.advance()
+	}
+
+	// a parser in error always returns that error (until it is Reset)
 loop:
-	for {
+	for p.err == nil {
 		p.skipWhitespace()
 
-		var (
-			typ byte
-			err error
-		)
-
-		start, atEOF := p.pos, p.eof()
-		typ = p.cur
+		typ := p.cur
 		p.advance()
 
 		if p.debug {
 			peek := p.stack.peek()
-			fmt.Printf("%d: stack=%c [%d : %b] ; allow=%c ; atEOF=%t ; char=%c\n", start, peek, p.stack.depth, p.stack.static[0], p.allow, atEOF, typ)
+			fmt.Printf("stack=%c [%d : %b] ; allow=%c ; atEOF=%t ; char=%c\n", peek, p.stack.depth, p.stack.static[0], p.allow, p.eof(), typ)
 		}
 
-		// TODO: probably need to emit ':' and ',' to keep track of where we are (key vs value),
-		// or add a "role" arg that indicates key, value or array value?
 		switch p.allow {
 		case ':':
 			if typ == ':' {
 				p.allow = '>'
 				continue
 			}
-			if atEOF {
-				finalErr = io.ErrUnexpectedEOF
+			if p.eof() {
+				p.err = io.ErrUnexpectedEOF
 				break loop
 			}
-			err = ErrInvalidCodePoint
+			p.err = ErrInvalidCodePoint
 
 		case ',':
 			closing := p.stack.peek() + 2 // turn '[' or '{' to ']' or '}'
@@ -243,18 +278,18 @@ loop:
 					p.allow = 0
 				}
 			} else {
-				if atEOF {
-					finalErr = io.ErrUnexpectedEOF
+				if p.eof() {
+					p.err = io.ErrUnexpectedEOF
 					break loop
 				}
-				err = ErrInvalidCodePoint
+				p.err = ErrInvalidCodePoint
 			}
 
 		case '<':
 			// key expected, must be a string or a closing object
 			switch typ {
 			case '"':
-				err = p.scanString()
+				p.scanString()
 				p.allow = ':'
 			case '}':
 				p.stack.pop()
@@ -267,11 +302,11 @@ loop:
 				}
 
 			default:
-				if atEOF {
-					finalErr = io.ErrUnexpectedEOF
+				if p.eof() {
+					p.err = io.ErrUnexpectedEOF
 					break loop
 				}
-				err = ErrInvalidCodePoint
+				p.err = ErrInvalidCodePoint
 			}
 
 		default:
@@ -301,44 +336,48 @@ loop:
 				p.stack.push(typ)
 				p.allow = '>'
 			case '"':
-				err = p.scanString()
+				p.scanString()
 			case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 				first := typ
 				typ = '1'
-				err = p.scanNumber(first)
+				p.scanNumber(first)
 			case 't':
-				err = p.scanToken(trueTrail)
+				p.scanToken(trueTrail)
 			case 'f':
-				err = p.scanToken(falseTrail)
+				p.scanToken(falseTrail)
 			case 'n':
-				err = p.scanToken(nullTrail)
+				p.scanToken(nullTrail)
 
 			default:
-				if atEOF {
+				if p.eof() {
 					if allow == '>' {
-						finalErr = io.ErrUnexpectedEOF
+						p.err = io.ErrUnexpectedEOF
 					}
 					break loop
 				}
-				err = ErrInvalidCodePoint
+				p.err = ErrInvalidCodePoint
 			}
 		}
-
-		if e := p.emit(start, typ, p.input[start:p.pos], err); e != nil {
-			return e
-		}
 	}
-	return p.emit(p.pos, p.cur, nil, finalErr)
+
+	// TODO: return io.EOF if it did not parse a value, otherwise return nil when
+	// it encounters io.EOF but did result in a value being parsed (and io.EOF
+	// will be returned only on the next call).
+	if p.err == io.EOF {
+		return nil
+	}
+	return p.err
 }
 
-func (p *parser) scanNumber(first byte) error {
+func (p *parser) scanNumber(first byte) {
 	// if first == '-', the next char must be 0-9
 	if first == '-' {
 		if '0' <= p.cur && p.cur <= '9' {
 			first = p.cur
 			p.advance()
 		} else {
-			return ErrIncompleteValue
+			p.err = ErrIncompleteValue
+			return
 		}
 	}
 
@@ -358,7 +397,8 @@ func (p *parser) scanNumber(first byte) error {
 			p.advance()
 		}
 		if !digitSeen {
-			return ErrIncompleteValue
+			p.err = ErrIncompleteValue
+			return
 		}
 	}
 
@@ -375,99 +415,108 @@ func (p *parser) scanNumber(first byte) error {
 			p.advance()
 		}
 		if !digitSeen {
-			return ErrIncompleteValue
+			p.err = ErrIncompleteValue
+			return
 		}
 	}
-
-	return nil
 }
 
-func (p *parser) scanString() error {
-	for p.cur != '"' {
+func (p *parser) scanString() {
+	for p.cur != '"' && p.err == nil {
 		switch {
 		case p.cur == '\\':
 			p.advance()
-			if err := p.scanEscape(); err != nil {
-				return err
-			}
+			p.scanEscape()
 		case p.eof():
-			return ErrIncompleteValue
+			p.err = ErrIncompleteValue
 		case p.cur < 0x20:
-			// do not advance, the control character will be considered outside
-			// the string and will generate a distinct ErrInvalidCodePoint.
-			return ErrIncompleteValue
+			// TODO: and the DEL control char?
+			p.err = ErrIncompleteValue
 		default:
 			p.advance()
 		}
 	}
 	// advance past the closing '"'
 	p.advance()
-	return nil
 }
 
-func (p *parser) scanEscape() error {
+func (p *parser) scanEscape() {
 	switch p.cur {
 	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
 		p.advance()
-		return nil
 
 	case 'u':
 		p.advance()
-		return p.scanFourHex()
+		p.scanFourHex()
 
 	default:
-		// invalid escape, move back to previous byte and report unclosed
-		// string, then treat the single backslash as an invalid code point.
-		p.back()
-		return ErrIncompleteValue
+		// invalid escape
+		p.err = ErrIncompleteValue
 	}
 }
 
-func (p *parser) scanFourHex() error {
+func (p *parser) scanFourHex() {
 	for i := 0; i < 4; i++ {
 		switch {
 		case '0' <= p.cur && p.cur <= '9':
 		case 'a' <= p.cur && p.cur <= 'f':
 		case 'A' <= p.cur && p.cur <= 'F':
 		default:
-			return ErrIncompleteHexEsc
+			p.err = ErrIncompleteHexEsc
+			return
 		}
 		p.advance()
 	}
-	return nil
 }
 
-func (p *parser) scanToken(trail string) error {
+func (p *parser) scanToken(trail string) {
 	for _, b := range []byte(trail) {
 		if p.cur != b {
-			return ErrIncompleteValue
+			p.err = ErrIncompleteValue
+			return
 		}
 		p.advance()
 	}
-	return nil
 }
 
 func (p *parser) eof() bool {
-	return p.cur == 0 && p.pos >= len(p.input)
+	return p.cur == 0 && p.err == io.EOF
 }
 
 func (p *parser) advance() {
-	if p.pos >= len(p.input)-1 {
-		p.pos = len(p.input)
-		p.cur = 0
+	if p.err != nil {
 		return
 	}
-	p.pos++
-	p.cur = p.input[p.pos]
-}
 
-func (p *parser) back() {
-	p.pos--
-	p.cur = p.input[p.pos]
+	b, err := p.br.ReadByte()
+	if err != nil {
+		p.cur = 0
+		p.err = err
+		return
+	}
+	p.cur = b
 }
 
 func (p *parser) skipWhitespace() {
-	for p.cur == '\t' || p.cur == '\r' || p.cur == '\n' || p.cur == ' ' {
+	//if n := p.br.Buffered(); n > 0 {
+	//	// unread the current byte so that it too gets returned by Peek
+	//	if err := p.br.UnreadByte(); err != nil {
+	//		panic("unread byte failed: " + err.Error())
+	//	}
+
+	//	b, _ := p.br.Peek(n) // cannot fail
+	//	tb := bytes.TrimLeft(b, "\t\r\n ")
+	//	if n1, n2 := len(b), len(tb); n2 < n1 {
+	//		// it did remove some whitespace, discard those bytes
+	//		if _, err := p.br.Discard(n1 - n2); err != nil {
+	//			panic("discard bytes failed: " + err.Error())
+	//		}
+	//		// advance to the next byte, which may or may not be other whitespace (if n2 == 0)
+	//		p.advance()
+	//	}
+	//}
+
+	for bytes.ContainsAny([]byte{p.cur}, "\t\r\n ") {
 		p.advance()
 	}
 }

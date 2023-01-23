@@ -1,7 +1,6 @@
 package zerojson
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,20 +58,14 @@ func BenchmarkZerojsonTestdata(b *testing.B) {
 }
 
 func benchmarkInput(b *testing.B, input string) {
-	p := parser{
-		input: []byte(input),
-		emit: func(offset int, typ byte, v []byte, err error) error {
-			//fmt.Printf("[%c] %v\n", typ, string(v))
-			if err == io.EOF {
-				return nil
-			}
-			return err
-		},
-	}
+	r := strings.NewReader(input)
+	p := newParser(r)
+	fn := func() error { return nil }
 	b.ResetTimer()
+
 	for i := 0; i < b.N; i++ {
-		p.stack.reset()
-		if err := p.parse(); err != nil {
+		p.Reset(r)
+		if err := p.Parse(fn); err != nil {
 			b.Fatal(err)
 		}
 	}
